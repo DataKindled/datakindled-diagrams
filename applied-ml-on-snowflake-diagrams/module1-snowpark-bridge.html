@@ -9,7 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Playfair+Display:wght@400&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 16px; background: #FAFAF8; font-family: Inter, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1A1A1A; }
+  html, body { background: transparent; }
+  body { margin: 0; padding: 16px; font-family: Inter, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1A1A1A; }
   .dk { max-width: 720px; margin: 0 auto; }
   .panel { background: #FFFFFF; border: 1px solid #E8E4DC; border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
   .ph { display: table; width: 100%; padding: 12px 18px; border-bottom: 1px solid #E8E4DC; background: #FAFAF8; }
@@ -67,5 +68,16 @@
   <p class="note">Same four steps. SQL puts <code style="font-family:inherit">SELECT</code> first, but Snowflake evaluates it last; <em>Snowpark writes the steps in the order they're evaluated.</em></p>
 
 </div>
+<script>
+  // Tells the lesson page this embed's height, so an embed that listens can size the frame to fit.
+  (function () {
+    function send() {
+      var h = Math.ceil(document.body.getBoundingClientRect().height) + 8;
+      parent.postMessage({ dkFrame: "module1-snowpark-bridge", dkHeight: h }, "*");
+    }
+    window.addEventListener("load", send);
+    window.addEventListener("resize", send);
+  })();
+</script>
 </body>
 </html>
