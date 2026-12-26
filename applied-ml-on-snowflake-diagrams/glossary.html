@@ -39,6 +39,12 @@
   dl { margin: 0; }
   .term { padding: 16px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 170px; }
   .term:last-child { border-bottom: none; }
+  mark { background: var(--tint); color: inherit; padding: 0 1px; border-radius: 2px; box-shadow: inset 0 -2px 0 var(--accent); }
+  #best { display: none; margin-top: 8px; }
+  #best h2, .also { font-family: Inter, system-ui, sans-serif; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+                    color: var(--muted); font-weight: 500; margin: 18px 0 0; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  #best .term { border-bottom: 1px solid var(--line); }
+  .also { display: none; }
   dt { font-family: "Playfair Display", Georgia, serif; font-size: 20px; line-height: 1.3; margin: 0 0 4px; }
   dt .aka { font-family: Inter, system-ui, sans-serif; font-size: 13px; color: var(--muted); margin-left: 6px; }
   dd { margin: 0; }
@@ -47,7 +53,7 @@
   dd .latent b { font-weight: 500; color: var(--ink); }
   dd .see { font-size: 14px; color: var(--muted); }
   dd .see a { color: var(--ink); text-underline-offset: 2px; }
-  .term:target dt { color: var(--accent); }
+  .term:target dt, .term.hit dt { color: var(--accent); transition: color 0.3s; }
   code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; background: var(--tint); padding: 1px 4px; border-radius: 3px; }
 
   .empty { display: none; padding: 24px 0; color: var(--muted); }
@@ -79,6 +85,8 @@
     <div class="count" id="count" aria-live="polite"></div>
   </div>
 
+  <section id="best" aria-live="polite"><h2>Best match</h2><div id="best-list"></div></section>
+  <p class="also" id="also">Also mentioned in</p>
   <div id="list"></div>
   <p class="empty" id="empty">No terms match that search.</p>
 
@@ -185,7 +193,8 @@ function render() {
         return '<a href="#' + slug(n) + '">' + n + "</a>";
       }).join(", ");
       var text = (x.t + " " + (x.aka || "") + " " + x.d + " " + x.l).replace(/<[^>]+>/g, "").toLowerCase();
-      html += '<div class="term" id="' + slug(x.t) + '" data-text="' + text.replace(/"/g, "&quot;") + '">' +
+      var name = (x.t + (x.aka ? " | " + x.aka : "")).toLowerCase();
+      html += '<div class="term" id="' + slug(x.t) + '" data-name="' + name.replace(/"/g, "&quot;") + '" data-text="' + text.replace(/"/g, "&quot;") + '">' +
         "<dt>" + x.t + (x.aka ? '<span class="aka">' + x.aka + "</span>" : "") + "</dt>" +
         "<dd><p>" + x.d + "</p>" +
         '<p class="latent"><b>At Latent:</b> ' + x.l + "</p>" +
@@ -203,14 +212,46 @@ function setCount(n, filtered) {
   document.getElementById("count").textContent = filtered ? n + (n === 1 ? " term matches" : " terms match") : TERMS.length + " terms";
 }
 
+function esc(q) { return q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function mark(html, q) {
+  if (!q) return html;
+  var re = new RegExp("(" + esc(q) + ")", "gi");
+  return html.split(/(<[^>]+>)/).map(function (part) {
+    return part.charAt(0) === "<" ? part : part.replace(re, "<mark>$1</mark>");
+  }).join("");
+}
+var glideTimer;
 function filter() {
   var q = document.getElementById("q").value.trim().toLowerCase();
-  var shown = 0;
-  document.querySelectorAll(".term").forEach(function (el) {
+  var best = [], shown = 0;
+  document.querySelectorAll("#list .term").forEach(function (el) {
+    if (!el.dataset.html) el.dataset.html = el.innerHTML;
+    var name = el.getAttribute("data-name");
+    var isName = q && name.indexOf(q) !== -1;
     var hit = !q || el.getAttribute("data-text").indexOf(q) !== -1;
-    el.style.display = hit ? "" : "none";
+    if (isName) best.push(el);
+    el.style.display = hit && !isName ? "" : "none";
+    el.innerHTML = q && hit ? mark(el.dataset.html, q) : el.dataset.html;
     if (hit) shown++;
   });
+  // terms whose name (or other name) matches go first, closest match on top
+  best.sort(function (a, b) {
+    function rank(el) { var n = el.getAttribute("data-name"); var w = n.split(" | ");
+      return w.indexOf(q) !== -1 ? 0 : (w.some(function (x) { return x.indexOf(q) === 0; }) ? 1 : 2); }
+    return rank(a) - rank(b);
+  });
+  var bl = document.getElementById("best-list");
+  bl.innerHTML = best.map(function (el) {
+    return '<div class="term">' + mark(el.dataset.html, q) + "</div>";
+  }).join("");
+  document.getElementById("best").style.display = best.length ? "block" : "none";
+  var first = bl.querySelector(".term");
+  if (first) first.classList.add("hit");
+  clearTimeout(glideTimer);
+  if (first) glideTimer = setTimeout(function () { first.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250);
+  document.querySelector("#best h2").textContent = best.length === 1 ? "Best match" : "Best matches";
+  var rest = shown - best.length;
+  document.getElementById("also").style.display = best.length && rest ? "block" : "none";
   document.querySelectorAll("section.group").forEach(function (g) {
     var any = Array.prototype.some.call(g.querySelectorAll(".term"), function (el) { return el.style.display !== "none"; });
     g.style.display = any ? "" : "none";
@@ -219,8 +260,31 @@ function filter() {
   setCount(shown, !!q);
 }
 
+// Go to a term from a link (a lesson link with #term-..., or a "See also" link): clear a search that hides it,
+// glide to it and colour its name.
+function goTo(id, smooth) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  if (el.style.display === "none" || el.closest("section.group").style.display === "none") {
+    document.getElementById("q").value = ""; filter();
+  }
+  document.querySelectorAll(".term.hit").forEach(function (t) { t.classList.remove("hit"); });
+  el.classList.add("hit");
+  el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+}
+
 render();
 document.getElementById("q").addEventListener("input", filter);
+document.addEventListener("click", function (e) {
+  var a = e.target.closest('a[href^="#term-"]');
+  if (!a) return;
+  e.preventDefault();
+  var id = a.getAttribute("href").slice(1);
+  history.replaceState(null, "", "#" + id);
+  goTo(id, true);
+});
+window.addEventListener("hashchange", function () { if (location.hash.indexOf("#term-") === 0) goTo(location.hash.slice(1), true); });
+if (location.hash.indexOf("#term-") === 0) setTimeout(function () { goTo(location.hash.slice(1), true); }, 150);
 </script>
 </body>
 </html>
